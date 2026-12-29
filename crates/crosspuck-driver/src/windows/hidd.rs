@@ -2,7 +2,7 @@ use super::buffers::{
     input_slice, output_slice, report_id_from_buffer, write_wide_string, zero_buffer, FALSE_U8,
     TRUE_U8,
 };
-use super::errors::{set_last_error_for, ERROR_DEVICE_NOT_CONNECTED_CODE};
+use super::errors::{preserve_last_error, set_last_error_for, ERROR_DEVICE_NOT_CONNECTED_CODE};
 use super::handles::{
     preparsed_for_profile, profile_for_handle, profile_for_open_handle, profile_for_preparsed,
 };
@@ -545,17 +545,23 @@ unsafe fn log_real_hidd_output(
     report_buffer_len: u32,
     result: u8,
 ) {
-    let path = kernel32::real_hid_path_for_handle(device)
-        .map(|path| kernel32::summarize_hid_path(&path))
-        .unwrap_or_else(|| "<unknown>".to_string());
-    if !log_enabled(GuestLogLevel::Trace) {
-        return;
-    }
-    trace_line(&format!(
-        "[crosspuck] {operation} passthrough real_hid handle={device:p} len={report_buffer_len} result={} path={path} payload={}",
-        result != 0,
-        payload_preview(report_buffer as *const c_void, report_buffer_len)
-    ));
+    preserve_last_error(|| {
+        if !log_enabled(GuestLogLevel::Trace) {
+            return;
+        }
+        let path = kernel32::real_hid_path_for_handle(device)
+            .map(|path| kernel32::summarize_hid_path(&path))
+            .unwrap_or_else(|| "<unknown>".to_string());
+        let payload = if result != 0 {
+            payload_preview(report_buffer as *const c_void, report_buffer_len)
+        } else {
+            "<unavailable>".into()
+        };
+        trace_line(&format!(
+            "[crosspuck] {operation} passthrough real_hid handle={device:p} len={report_buffer_len} result={} path={path} payload={payload}",
+            result != 0,
+        ));
+    });
 }
 
 unsafe fn payload_preview(buffer: *const c_void, len: u32) -> String {

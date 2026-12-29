@@ -1,7 +1,7 @@
 use super::buffers::{
     input_slice, output_slice, report_id_from_buffer, zero_buffer, FALSE_U8, TRUE_U8,
 };
-use super::errors::{set_last_error_for, ERROR_DEVICE_NOT_CONNECTED_CODE};
+use super::errors::{preserve_last_error, set_last_error_for, ERROR_DEVICE_NOT_CONNECTED_CODE};
 use super::handles::{handle_for_profile, profile_for_handle, profile_for_open_handle};
 use super::log::{debug_line, error_line, log_enabled, trace_line};
 use super::proc::fn_from_mut;
@@ -107,8 +107,9 @@ pub unsafe extern "system" fn detoured_create_file_w(
     flags_and_attributes: u32,
     template_file: HANDLE,
 ) -> HANDLE {
-    if let Some(path) = wide_z_to_string(file_name) {
-        if let Some(handle) = claim_virtual_path(&path) {
+    let path = wide_z_to_string(file_name);
+    if let Some(path) = path.as_deref() {
+        if let Some(handle) = claim_virtual_path(path) {
             return handle;
         }
     }
@@ -128,9 +129,11 @@ pub unsafe extern "system" fn detoured_create_file_w(
             )
         })
         .unwrap_or(INVALID_HANDLE_VALUE);
-    if let Some(path) = wide_z_to_string(file_name) {
-        remember_real_hid_handle(handle, &path, "CreateFileW");
-    }
+    preserve_last_error(move || {
+        if let Some(path) = path {
+            remember_real_hid_handle(handle, &path, "CreateFileW");
+        }
+    });
     handle
 }
 
@@ -143,8 +146,9 @@ pub unsafe extern "system" fn detoured_create_file_a(
     flags_and_attributes: u32,
     template_file: HANDLE,
 ) -> HANDLE {
-    if let Some(path) = narrow_z_to_string(file_name) {
-        if let Some(handle) = claim_virtual_path(&path) {
+    let path = narrow_z_to_string(file_name);
+    if let Some(path) = path.as_deref() {
+        if let Some(handle) = claim_virtual_path(path) {
             return handle;
         }
     }
@@ -164,9 +168,11 @@ pub unsafe extern "system" fn detoured_create_file_a(
             )
         })
         .unwrap_or(INVALID_HANDLE_VALUE);
-    if let Some(path) = narrow_z_to_string(file_name) {
-        remember_real_hid_handle(handle, &path, "CreateFileA");
-    }
+    preserve_last_error(move || {
+        if let Some(path) = path {
+            remember_real_hid_handle(handle, &path, "CreateFileA");
+        }
+    });
     handle
 }
 
@@ -217,20 +223,16 @@ pub unsafe extern "system" fn detoured_write_file(
         .map_or(FALSE_U8.into(), |original| {
             original(file, buffer, bytes_to_write, bytes_written, overlapped)
         });
-    if let Some(path) = real_hid_path.filter(|_| log_enabled(GuestLogLevel::Trace)) {
-        let written = if !bytes_written.is_null() {
-            *bytes_written
-        } else {
-            0
-        };
+    trace_real_hid(real_hid_path, |path| {
+        let (written, payload) =
+            io_trace_details(result, overlapped, bytes_written, buffer, bytes_to_write);
         trace_line(&format!(
-            "[crosspuck] WriteFile passthrough real_hid handle={file:p} requested={bytes_to_write} written={written} overlapped={} result={} path={} payload={}",
+            "[crosspuck] WriteFile passthrough real_hid handle={file:p} requested={bytes_to_write} written={written} overlapped={} result={} path={} payload={payload}",
             !overlapped.is_null(),
             result != 0,
-            summarize_hid_path(&path),
-            payload_preview(buffer, bytes_to_write)
+            summarize_hid_path(path),
         ));
-    }
+    });
     result
 }
 
@@ -248,13 +250,13 @@ pub unsafe extern "system" fn detoured_close_handle(handle: HANDLE) -> BOOL {
         .get()
         .copied()
         .map_or(FALSE_U8.into(), |original| original(handle));
-    if let Some(path) = real_hid_path.filter(|_| log_enabled(GuestLogLevel::Trace)) {
+    trace_real_hid(real_hid_path, |path| {
         trace_line(&format!(
             "[crosspuck] CloseHandle passthrough real_hid handle={handle:p} closed={} path={}",
             result != 0,
-            summarize_hid_path(&path)
+            summarize_hid_path(path)
         ));
-    }
+    });
     result
 }
 
@@ -306,20 +308,21 @@ pub unsafe extern "system" fn detoured_device_io_control(
                 overlapped,
             )
         });
-    if let Some(path) = real_hid_path.filter(|_| log_enabled(GuestLogLevel::Trace)) {
-        let returned = if !bytes_returned.is_null() {
-            *bytes_returned
-        } else {
-            0
-        };
+    trace_real_hid(real_hid_path, |path| {
+        let (returned, payload) = io_trace_details(
+            result,
+            overlapped,
+            bytes_returned,
+            in_buffer,
+            in_buffer_size,
+        );
         trace_line(&format!(
-            "[crosspuck] DeviceIoControl passthrough real_hid handle={device:p} code=0x{io_control_code:08X} in={in_buffer_size} out={out_buffer_size} returned={returned} overlapped={} result={} path={} payload={}",
+            "[crosspuck] DeviceIoControl passthrough real_hid handle={device:p} code=0x{io_control_code:08X} in={in_buffer_size} out={out_buffer_size} returned={returned} overlapped={} result={} path={} payload={payload}",
             !overlapped.is_null(),
             result != 0,
-            summarize_hid_path(&path),
-            payload_preview(in_buffer as *const c_void, in_buffer_size)
+            summarize_hid_path(path),
         ));
-    }
+    });
     result
 }
 
@@ -466,10 +469,20 @@ fn remember_virtual_handle(profile: VirtualHidProfile, handle_id: VirtualHandleI
     }
 }
 
+fn trace_real_hid(path: Option<String>, log: impl FnOnce(&str)) {
+    if let Some(path) = path {
+        preserve_last_error(move || {
+            if log_enabled(GuestLogLevel::Trace) {
+                log(&path);
+            }
+        });
+    }
+}
+
 pub fn real_hid_path_for_handle(handle: HANDLE) -> Option<String> {
     let handle_value = handle as usize;
     REAL_HID_HANDLES
-        .get_or_init(|| Mutex::new(Vec::new()))
+        .get()?
         .lock()
         .ok()?
         .iter()
@@ -495,6 +508,8 @@ fn remember_real_hid_handle(handle: HANDLE, path: &str, source: &str) {
     } else {
         guard.push((handle_value, path.to_string()));
     }
+    // File logging can re-enter WriteFile and look up this same table.
+    drop(guard);
     trace_line(&format!(
         "[crosspuck] {source} passthrough real_hid handle={handle:p} path={}",
         summarize_hid_path(path)
@@ -503,10 +518,7 @@ fn remember_real_hid_handle(handle: HANDLE, path: &str, source: &str) {
 
 fn forget_real_hid_handle(handle: HANDLE) -> Option<String> {
     let handle_value = handle as usize;
-    let mut guard = REAL_HID_HANDLES
-        .get_or_init(|| Mutex::new(Vec::new()))
-        .lock()
-        .ok()?;
+    let mut guard = REAL_HID_HANDLES.get()?.lock().ok()?;
     let index = guard
         .iter()
         .position(|(stored, _)| *stored == handle_value)?;
@@ -535,6 +547,22 @@ fn parse_hex_after(value: &str, marker: &str) -> Option<u16> {
     let start = value.find(marker)? + marker.len();
     let hex = value.get(start..start + 4)?;
     u16::from_str_radix(hex, 16).ok()
+}
+
+unsafe fn io_trace_details(
+    result: BOOL,
+    overlapped: *mut OVERLAPPED,
+    transferred: *const u32,
+    buffer: *const c_void,
+    len: u32,
+) -> (u32, String) {
+    // Asynchronous or failed calls may leave the count undefined and the
+    // payload in use by the I/O subsystem.
+    if result == 0 || !overlapped.is_null() {
+        return (0, "<unavailable>".into());
+    }
+    let count = transferred.as_ref().copied().unwrap_or(0);
+    (count, payload_preview(buffer, len))
 }
 
 unsafe fn payload_preview(buffer: *const c_void, len: u32) -> String {

@@ -1,6 +1,7 @@
 mod buffers;
 mod dll;
 mod errors;
+mod fex;
 mod handles;
 mod hidd;
 mod hidp;

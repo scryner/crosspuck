@@ -2,6 +2,8 @@
 mod connectivity;
 #[cfg(any(windows, test))]
 mod sdl_enumeration;
+#[cfg(any(windows, test))]
+mod wine_thunk;
 
 #[cfg(windows)]
 mod windows;

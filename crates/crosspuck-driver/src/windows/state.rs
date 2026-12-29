@@ -6,7 +6,6 @@ use crosspuck_core::guest_driver::{
 use std::sync::{Mutex, OnceLock};
 
 static RUNTIME: OnceLock<GuestDriverRuntime> = OnceLock::new();
-static BRIDGE_CONNECT_ALLOWED: OnceLock<bool> = OnceLock::new();
 static LAST_CATALOG_LOG_STATE: OnceLock<Mutex<Option<CatalogLogState>>> = OnceLock::new();
 static LAST_BRIDGE_CONNECT_ERROR: OnceLock<Mutex<Option<String>>> = OnceLock::new();
 static LAST_HOST_LOG_LEVEL_OVERRIDE: OnceLock<Mutex<Option<GuestLogLevel>>> = OnceLock::new();
@@ -28,8 +27,7 @@ impl From<&GuestDriverSnapshot> for CatalogLogState {
     }
 }
 
-pub fn init_runtime(config: RuntimeConfig, bridge_connect_allowed: bool) -> bool {
-    let _ = BRIDGE_CONNECT_ALLOWED.set(bridge_connect_allowed);
+pub fn init_runtime(config: RuntimeConfig) -> bool {
     RUNTIME.set(GuestDriverRuntime::new(config)).is_ok()
 }
 
@@ -39,18 +37,6 @@ pub fn runtime() -> Option<&'static GuestDriverRuntime> {
 
 pub fn catalog(reason: &'static str) -> Option<VirtualHidProfileCatalog> {
     let runtime = runtime()?;
-    if !bridge_connect_allowed() {
-        let catalog = runtime.catalog_if_connected();
-        if catalog.is_none() {
-            let snapshot = runtime.snapshot();
-            debug_line(&format!(
-                "[crosspuck] cached catalog unavailable reason={reason} bridge_connect_allowed=false bridge_connected={} identity={:?} profiles={}",
-                snapshot.bridge_connected, snapshot.identity_state, snapshot.advertised_profiles
-            ));
-        }
-        return catalog;
-    }
-
     let before = runtime.snapshot();
     let catalog = match runtime.catalog_result() {
         Ok(catalog) => catalog,
@@ -86,9 +72,6 @@ pub fn device_change_generation() -> u32 {
 }
 
 pub fn run_connection_worker() {
-    if !bridge_connect_allowed() {
-        return;
-    }
     if let Some(runtime) = runtime() {
         let previous = Mutex::new(runtime.snapshot());
         runtime.run_connection_worker(|| {
@@ -180,10 +163,6 @@ fn host_override_changed(next: Option<GuestLogLevel>) -> bool {
     }
     *guard = next;
     true
-}
-
-fn bridge_connect_allowed() -> bool {
-    BRIDGE_CONNECT_ALLOWED.get().copied().unwrap_or(true)
 }
 
 fn log_catalog_state(

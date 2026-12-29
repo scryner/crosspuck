@@ -913,10 +913,9 @@ mod tests {
     fn host_runtime_overrides_apply_for_session_and_reset_on_disconnect() {
         let listeners = TransportListeners::bind(TransportAddrs::loopback(0, 0)).unwrap();
         let addrs = listeners.local_addrs().unwrap();
-        let (ready_tx, ready_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
 
         let server = thread::spawn(move || {
-            ready_tx.send(()).unwrap();
             let mut control = listeners.accept_control().unwrap();
             control
                 .set_read_timeout(Some(Duration::from_secs(2)))
@@ -962,9 +961,12 @@ mod tests {
                     first_input_seq: 1,
                 },
             );
+            // Closing the sockets here can retire generation 1 before the
+            // test observes its overrides. Keep them until clear_bridge.
+            drop(listeners);
+            release_rx.recv().unwrap();
         });
 
-        ready_rx.recv().unwrap();
         let runtime = GuestDriverRuntime::new(RuntimeConfig {
             addrs,
             host_bridge_enabled: true,
@@ -995,6 +997,7 @@ mod tests {
         );
         assert_eq!(runtime.trace_payload(&[0x01]).as_deref(), None);
         assert!(runtime.guest_runtime_overrides().is_empty());
+        release_tx.send(()).unwrap();
         server.join().unwrap();
     }
 

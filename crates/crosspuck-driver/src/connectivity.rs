@@ -1,5 +1,5 @@
-/// Host sessions belong to Steam's main process. Child processes keep the
-/// existing cached/debug behavior and must never compete for a host session.
+/// Only Steam's main process installs hooks and owns a host session.
+/// Child processes use native HID forwarding without a virtual catalog.
 pub(crate) fn connection_worker_allowed(process: &str, host_bridge_enabled: bool) -> bool {
     host_bridge_enabled && process.eq_ignore_ascii_case("steam.exe")
 }

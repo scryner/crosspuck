@@ -20,25 +20,26 @@ pub unsafe extern "system" fn DllMain(
     reason: u32,
     _reserved: *mut c_void,
 ) -> BOOL {
-    match reason {
-        DLL_PROCESS_ATTACH => {
-            // Hooks and the attach worker execute DLL code for the process lifetime.
-            // Pin before spawning, so FreeLibrary cannot race their initialization.
-            let mut module = std::ptr::null_mut();
-            if GetModuleHandleExW(
-                GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
-                DllMain as *const () as *const u16,
-                &mut module,
-            ) == 0
-            {
-                return FALSE;
-            }
-            DisableThreadLibraryCalls(hinst);
-            std::thread::spawn(|| {
-                let _ = panic::catch_unwind(attach);
-            });
+    if reason == DLL_PROCESS_ATTACH {
+        // Hooks and the attach worker execute DLL code for the process lifetime.
+        // Pin before spawning, so FreeLibrary cannot race their initialization.
+        let mut module = std::ptr::null_mut();
+        if GetModuleHandleExW(
+            GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+            DllMain as *const () as *const u16,
+            &mut module,
+        ) == 0
+        {
+            return FALSE;
         }
-        _ => {}
+        DisableThreadLibraryCalls(hinst);
+        // If the OS cannot start a worker, keep native HID forwarding
+        // available. Never panic or perform logging under the loader lock.
+        let _ = std::thread::Builder::new().spawn(|| {
+            if panic::catch_unwind(attach).is_err() {
+                error_line("[crosspuck] attach worker panicked");
+            }
+        });
     }
     // No locks, network work, bridge drops or joins during process detach.
     TRUE
@@ -72,16 +73,26 @@ fn attach() {
         .unwrap_or_else(|| "<unknown>".to_string());
     let bridge_connect_allowed =
         crate::connectivity::connection_worker_allowed(&process, host_bridge_enabled);
-    if !state::init_runtime(config, bridge_connect_allowed) {
+    // Helpers load the proxy too, but have no host session or virtual
+    // profiles. Leave their system APIs and SDL initialization alone.
+    if !bridge_connect_allowed {
+        info_line(&format!(
+            "[crosspuck] HID passthrough pid={} process={process}",
+            std::process::id()
+        ));
+        return;
+    }
+    if let Err(error) = hooks::install() {
+        error_line(&format!("[crosspuck] hook install failed: {error}"));
+        return;
+    }
+    // Publish the runtime only after every mandatory hook is active. Calls
+    // during installation and failed rollbacks can only see native devices.
+    if !state::init_runtime(config) {
         debug_line("[crosspuck] driver runtime already initialized");
         return;
     }
-
-    if let Err(error) = hooks::install() {
-        error_line(&format!("[crosspuck] hook install failed: {error}"));
-    } else {
-        debug_line("[crosspuck] hook install ok");
-    }
+    debug_line("[crosspuck] hook install ok");
 
     info_line(&format!(
         "[crosspuck] crosspuck-driver attached pid={} process={} host_bridge={} required={} trace={} bridge_connect_allowed={}",

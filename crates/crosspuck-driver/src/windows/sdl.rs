@@ -9,7 +9,7 @@ use crosspuck_core::guest_driver::{
     VirtualHandleId, VirtualHidProfile, VirtualHidProfileCatalog,
 };
 use std::collections::HashMap;
-use std::ffi::{c_char, c_int, c_void, CString};
+use std::ffi::{c_char, c_int, c_void};
 use std::fmt;
 use std::ptr;
 use std::slice;
@@ -17,7 +17,6 @@ use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 use windows_sys::core::PCSTR;
-use windows_sys::Win32::System::LibraryLoader::LoadLibraryA;
 
 type SdlHidCloseFn = unsafe extern "C" fn(*mut c_void);
 type SdlHidDeviceChangeCountFn = unsafe extern "C" fn() -> u32;
@@ -75,29 +74,6 @@ struct SdlReadLog {
     profile: VirtualHidProfile,
     last: Instant,
     suppressed: u32,
-}
-
-pub fn load_sdl3() {
-    let Ok(name) = CString::new("SDL3.dll") else {
-        return;
-    };
-    let module = unsafe { LoadLibraryA(name.as_ptr() as PCSTR) };
-    debug_line(&format!(
-        "[crosspuck] SDL3.dll load for hid hooks -> 0x{:016X}",
-        module as usize
-    ));
-}
-
-pub fn log_optional_hook_installed(module: &str, proc_name: &str) {
-    debug_line(&format!(
-        "[crosspuck] optional hook installed {module}!{proc_name}"
-    ));
-}
-
-pub fn log_optional_hook_error(module: &str, proc_name: &str, error: &str) {
-    debug_line(&format!(
-        "[crosspuck] optional hook {module}!{proc_name} failed: {error}"
-    ));
 }
 
 pub fn set_original_sdl_hid_close(ptr: *mut c_void) -> Result<(), String> {
