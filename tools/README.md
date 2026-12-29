@@ -59,7 +59,7 @@ tools/build-dmg.sh
 The default output is:
 
 ```text
-target/dmg/CrossPuck-0.4.0.dmg
+target/dmg/CrossPuck-0.5.1.dmg
 ```
 
 The DMG opens in a conventional drag-and-drop Finder layout: a large
@@ -106,7 +106,7 @@ https://github.com/scryner/crosspuck/releases/latest/download/appcast.xml
 ```
 
 Each feed item points to a version-specific asset URL, for example
-`https://github.com/scryner/crosspuck/releases/download/v0.4.0/CrossPuck-0.4.0.dmg`.
+`https://github.com/scryner/crosspuck/releases/download/v0.5.1/CrossPuck-0.5.1.dmg`.
 This keeps an older feed item tied to the exact DMG bytes its EdDSA signature
 covers. Publish `appcast.xml` alongside every stable DMG release so GitHub's
 `latest` redirect always leads to a feed. Do not mark a prerelease as latest.
@@ -170,9 +170,9 @@ reviewable assets locally:
 
 ```sh
 tools/publish-release.sh \
-  --dmg target/dmg/CrossPuck-0.4.0.dmg \
-  --tag v0.4.0 \
-  --notes-file /path/to/release-notes.md \
+  --dmg target/dmg/CrossPuck-0.5.1.dmg \
+  --tag v0.5.1 \
+  --notes-file docs/releases/v0.5.1.md \
   --dry-run
 ```
 
@@ -184,10 +184,10 @@ the app's signing team. It signs the finalized DMG with Sparkle's `sign_update`,
 that signature, and writes:
 
 ```text
-target/release-assets/v0.4.0/CrossPuck-0.4.0.dmg
-target/release-assets/v0.4.0/CrossPuck-0.4.0.dmg.sha256
-target/release-assets/v0.4.0/appcast.xml
-target/release-assets/v0.4.0/release.json
+target/release-assets/v0.5.1/CrossPuck-0.5.1.dmg
+target/release-assets/v0.5.1/CrossPuck-0.5.1.dmg.sha256
+target/release-assets/v0.5.1/appcast.xml
+target/release-assets/v0.5.1/release.json
 ```
 
 The feed includes the real `CFBundleVersion`, display version, minimum macOS
@@ -203,14 +203,14 @@ After reviewing the generated files, create a draft GitHub release for the
 already-pushed version tag, or use an existing stable release:
 
 ```sh
-gh release create v0.4.0 --repo scryner/crosspuck \
-  --verify-tag --draft --title "CrossPuck 0.4.0" \
-  --notes-file /path/to/release-notes.md
+gh release create v0.5.1 --repo scryner/crosspuck \
+  --verify-tag --draft --title "CrossPuck 0.5.1" \
+  --notes-file docs/releases/v0.5.1.md
 
 tools/publish-release.sh \
-  --dmg target/dmg/CrossPuck-0.4.0.dmg \
-  --tag v0.4.0 \
-  --notes-file /path/to/release-notes.md \
+  --dmg target/dmg/CrossPuck-0.5.1.dmg \
+  --tag v0.5.1 \
+  --notes-file docs/releases/v0.5.1.md \
   --publish
 ```
 

@@ -144,7 +144,7 @@ dependencies = [
 
 [[package]]
 name = "crosspuck-app"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "cc",
  "crosspuck-core",
@@ -161,7 +161,7 @@ dependencies = [
 
 [[package]]
 name = "crosspuck-cli"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "crosspuck-core",
  "hidapi",
@@ -170,7 +170,7 @@ dependencies = [
 
 [[package]]
 name = "crosspuck-core"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "hidapi",
  "serde",
@@ -178,7 +178,7 @@ dependencies = [
 
 [[package]]
 name = "crosspuck-driver"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "crosspuck-core",
  "min_hook_rs",

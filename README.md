@@ -241,7 +241,7 @@ tools/build-dmg.sh
 The default output is:
 
 ```text
-target/dmg/CrossPuck-0.4.0.dmg
+target/dmg/CrossPuck-0.5.1.dmg
 ```
 
 The DMG opens in a conventional drag-and-drop Finder layout: a large
@@ -269,9 +269,9 @@ Prepare the signed appcast and the exact DMG assets for review before publishing
 
 ```sh
 tools/publish-release.sh \
-  --dmg target/dmg/CrossPuck-0.4.0.dmg \
-  --tag v0.4.0 \
-  --notes-file /path/to/release-notes.md \
+  --dmg target/dmg/CrossPuck-0.5.1.dmg \
+  --tag v0.5.1 \
+  --notes-file docs/releases/v0.5.1.md \
   --dry-run
 ```
 
