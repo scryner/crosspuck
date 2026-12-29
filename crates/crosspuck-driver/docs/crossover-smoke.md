@@ -121,11 +121,32 @@ CrossOver Steam bottle.
 Expected early log markers:
 
 ```text
+[crosspuck] hook groups installed backend=fex core_hid=true setupapi=true sdl_hooks=11
 [crosspuck] crosspuck-driver attached ... host_bridge=true required=true ...
 ```
 
-`hook install ok` and API-level discovery lines are debug-level logs. They are
-only expected when the host applies a debug or trace guest severity override.
+For a translation regression check, use the same DLL in each of these runs.
+Fully quit Steam between runs and inspect only the new log lines. Keep the
+graphics backend fixed and include D3DMetal when reproducing the startup crash.
+
+| Wine bottle | Translation engine | Expected hook backend |
+| --- | --- | --- |
+| ARM64 | FEX | `fex` |
+| ARM64 | CrossArch | `minhook` |
+| x86_64 | Rosetta 2 | `minhook` |
+
+Start once without a host. Confirm Steam reaches the login or library window
+and stays open without a new crash dump. A connection refusal is expected
+until the host starts. Check the hook count for the bundled SDL3 version
+(11 with Steam client 1797911173) and look for any `hook install failed` line.
+Then verify host-backed input and reconnect below. A DLL attach alone cannot
+establish that the controller works.
+
+The hook summary is emitted at info level before the host handshake. A host
+debug override arrives too late to enable the earlier per-hook debug lines.
+Helpers that load the proxy log `HID passthrough` and skip hook installation.
+An `SDL HID hooks skipped` message followed by `sdl_hooks=0` means the Win32
+path is available without SDL interception.
 
 The driver retries host discovery independently of Steam's HID calls. Lazy
 discovery/open calls can also initiate the same connection:
@@ -134,7 +155,7 @@ discovery/open calls can also initiate the same connection:
 [crosspuck] lazy bridge connect ok reason=... identity=Live profiles=5 open_handles=0
 ```
 
-When Steam's SDL path is active, these hook markers are also expected:
+With debug logging enabled at startup, individual hook markers include
 
 ```text
 [crosspuck] SDL3.dll load for hid hooks -> ...
@@ -196,7 +217,17 @@ After the UI pass, run:
 tools/smoke-check.sh --bottle Steam
 ```
 
-Hard failures mean the DLL or log file is missing. Warnings mean a required
+For engine regression tests, run the stricter check with `fex` on FEX and
+`minhook` on CrossArch or Rosetta 2.
+
+```sh
+tools/smoke-check.sh --bottle Steam --expect-backend fex
+```
+
+This mode checks markers from the most recent logged hook attempt. It fails
+if the backend differs, installation failed, or the main Steam process did
+not attach. A helper's passthrough message cannot satisfy this check.
+Missing DLL or log files fail both modes. Warnings mean a required
 smoke marker was not observed. Optional INFO markers are expected to be absent
 unless debug/trace logging is enabled or the relevant UI path was exercised.
 Common warning causes:
@@ -207,16 +238,17 @@ Common warning causes:
 - SDL hidapi was not loaded by this Steam process, in which case the Win32 HID
   markers are the relevant path.
 
-The script scans the whole selected log. For late-start/reconnect validation,
-save only the lines added during that test and pass `--log-file <saved-log>` so
-an earlier successful session cannot hide a failure.
+The default mode scans the whole selected log. For late-start/reconnect
+validation or a crash before the first log marker, save only the lines added
+during that test and pass `--log-file <saved-log>` so an earlier session
+cannot hide a failure.
 
 ## Success Criteria
 
 Minimum pass:
 
 - The driver log contains `crosspuck-driver attached`.
-- At debug or trace log level, the driver log contains `hook install ok`.
+- The driver log shows the expected hook backend and SDL count.
 - The bridge eventually logs `lazy bridge connect ok` or later trace proves
   host-backed HID calls are occurring.
 - Steam does not crash during discovery.
